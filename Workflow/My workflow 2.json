@@ -1,0 +1,94 @@
+{
+  "name": "My workflow 2",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "a5c98a62-e15c-455b-9c9e-9d1a3eb97fa6",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http:9090//api/emails/webhook",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "={\n  \"id\":{{$json.id}},\n  \"threadId\":{{ $json.threadId}},\n   \"snippet\":{{ $json.snippet }},\n   \"sizeEstimate\":{{ $json.sizeEstimate }},\n    \"historyId\":{{ $json.historyId }},\n    \"internalDate\":{{ $json.internalDate }},\n    \"labels\":{{ $json.labels }},\n    \"To\":{{ $json.To }},\n    \"Subject\":{{ $json.Subject }},\n    \"From\":{{ $json.From }}\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        208,
+        0
+      ],
+      "id": "3193bd7f-945c-4dcc-af85-b7109226da9c",
+      "name": "HTTP Request"
+    }
+  ],
+  "pinData": {
+    "When clicking ‘Execute workflow’": [
+      {
+        "json": {
+          "id": "19c8a6f8166a66af",
+          "threadId": "19c8a6f8166a66af",
+          "snippet": "عرض المزيد هل كانت هذه الرسالة الإلكترونية مفيدة؟ نعم لا بناءً على نشاطك مركز المساعدة · سياسة الخصوصية · الشروط والأحكام · إلغاء الاشتراك في الرسائل الإلكترونية المشابهة Pinterest. Inc 651 Brannan",
+          "payload": {
+            "mimeType": "multipart/alternative"
+          },
+          "sizeEstimate": 91984,
+          "historyId": "115885",
+          "internalDate": "1771849088000",
+          "labels": [
+            {
+              "id": "INBOX",
+              "name": "INBOX"
+            },
+            {
+              "id": "CATEGORY_PROMOTIONS",
+              "name": "CATEGORY_PROMOTIONS"
+            },
+            {
+              "id": "UNREAD",
+              "name": "UNREAD"
+            }
+          ],
+          "To": "Souhaib <souhaiblaouedj6@gmail.com>",
+          "Subject": "دون مبالغة… أنا مفتون تمامًا",
+          "From": "Pinterest <recommendations@inspire.pinterest.com>"
+        }
+      }
+    ]
+  },
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "a80989d7-549a-42fc-a191-e46cb86a760e",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "67e01a660e8dac358f11331a8e7c381d9aad7ed949f69f0f3aa45442b6db6f08"
+  },
+  "id": "NFD7OKoY0MwmwUYx",
+  "tags": []
+}
