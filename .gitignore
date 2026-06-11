@@ -1,0 +1,5 @@
+.env
+*/target/
+*.class
+n8n-data/
+docker/
