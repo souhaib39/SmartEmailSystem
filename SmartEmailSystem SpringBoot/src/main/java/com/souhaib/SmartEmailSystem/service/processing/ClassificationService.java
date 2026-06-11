@@ -61,7 +61,6 @@ public class ClassificationService {
         return Classification.builder()
                 .category(ai.getCategory())
                 .priority(ai.getPriority())
-                .summary(null)
                 .confidenceScore(ai.getConfidenceScore())
                 .processingType(determineProcessingType(ai))
                 .email(email)

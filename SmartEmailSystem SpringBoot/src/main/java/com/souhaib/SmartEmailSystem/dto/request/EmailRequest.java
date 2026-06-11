@@ -14,7 +14,7 @@ import java.util.List;
 @Data
 public class EmailRequest {
 
-    private String gmailEmail;
+    private String uid;
 
     private String gmailId;
 

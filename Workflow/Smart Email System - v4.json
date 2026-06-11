@@ -1,0 +1,1067 @@
+{
+  "name": "Smart Email System - Fixed Finalize v4",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -3440,
+        16
+      ],
+      "id": "68164a36-da1e-44c7-9e9f-28a973494565",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "url": "http://springboot:9090/api/v1/auth/AllUsersWithGmailTokens",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -3232,
+        16
+      ],
+      "id": "7a324256-2b05-49fe-a6c5-2e5c0b6ca11a",
+      "name": "Get All Users"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nreturn items.map(item => ({\n  json: {\n    userId: item.json.firebaseUid,\n    encryptedRefreshToken: item.json.encryptedRefreshToken,\n    lastHistoryId: item.json.lastHistoryId,\n    email: item.json.gmailEmail\n  }\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -3072,
+        16
+      ],
+      "id": "c2642cf8-7871-4bcb-a16c-65166d172a32",
+      "name": "Prepare Users"
+    },
+    {
+      "parameters": {
+        "options": {
+          "reset": false
+        }
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -2864,
+        16
+      ],
+      "id": "fce38631-ea20-4fdf-a8ea-c8663ec8527f",
+      "name": "Loop Over Users"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://springboot:9090/api/v1/auth/decrypt",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"encrypted\": \"{{ $json.encryptedRefreshToken }}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -2528,
+        32
+      ],
+      "id": "d4301128-d182-40a2-b67e-3a0f8d7bc59a",
+      "name": "Decrypt Token"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://springboot:9090/api/v1/auth/refresh-token",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"refresh_token\": \"{{$json.decrypted}}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -2320,
+        32
+      ],
+      "id": "eb6038e2-f1eb-4070-b133-e98d50391266",
+      "name": "Refresh Access Token"
+    },
+    {
+      "parameters": {
+        "url": "=https://gmail.googleapis.com/gmail/v1/users/me/history?startHistoryId={{$node[\"Loop Over Users\"].json.lastHistoryId}} ",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "={\n  \"Authorization\": \"Bearer {{ $json.access_token }}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -2128,
+        32
+      ],
+      "id": "6b60af8c-695e-488e-a304-2a47e56755c9",
+      "name": "Fetch Gmail History"
+    },
+    {
+      "parameters": {
+        "jsCode": "const history = $json.history || [];\nconst userData = $(\"Loop Over Users\").item; \nconst userId = userData.json.userId; // تم التأكيد على جلبها من الـ json الخاص بالـ Loop\nconst currentLastHistoryId = userData.json.lastHistoryId;\n\nlet latestHistoryId = currentLastHistoryId;\nif (history.length > 0) {\n  const maxId = Math.max(...history.map(h => parseInt(h.id) || 0));\n  latestHistoryId = maxId.toString();\n}\n\nconst access_token = $json.access_token;\n\n// حالة: لا توجد رسائل جديدة\nif (!history || history.length === 0) {\n  return [{\n    json: {\n      userId: userId,\n      latestHistoryId: latestHistoryId,\n      lastHistoryId: currentLastHistoryId,\n      hasMessages: false,\n      messageCount: 0,\n      access_token: access_token,\n      __noMessages: true\n    }\n  }];\n}\n\nconst MAX_MESSAGES = 50;\nconst messages = [];\n\n// استخراج الرسائل المضافة\nhistory.forEach((h) => {\n  (h.messagesAdded || []).forEach((ma) => {\n    if (messages.length < MAX_MESSAGES) {\n      messages.push({\n        json: {\n          userId: userId,\n          messageId: ma.message.id,\n          threadId: ma.message.threadId,\n          historyId: h.id,\n          latestHistoryId: latestHistoryId,\n          lastHistoryId: currentLastHistoryId,\n          hasMessages: true,\n          access_token: access_token,\n          __isLastMessage: false,\n          __totalMessages: 0,\n          __batchIndex: messages.length\n        }\n      });\n    }\n  });\n});\n\n// تعيين المتغيرات النهائية للدفعة وإرجاع البيانات\nif (messages.length > 0) {\n  messages[messages.length - 1].json.__isLastMessage = true;\n  messages.forEach(m => m.json.__totalMessages = messages.length);\n}\n\nreturn messages;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1920,
+        32
+      ],
+      "id": "347d20ba-8fc4-4edc-b240-2170a196d454",
+      "name": "Parse History"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.hasMessages }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "id": "7b62230f-1643-4dde-a1cc-558bae860bee"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -1744,
+        32
+      ],
+      "id": "7916c8c2-d31b-4d69-bc7b-a0af84dfba36",
+      "name": "Check New Messages"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -1488,
+        16
+      ],
+      "id": "a74c0fb7-1f4b-4715-9dba-bf10aa673856",
+      "name": "Loop Over Messages"
+    },
+    {
+      "parameters": {
+        "url": "=https://gmail.googleapis.com/gmail/v1/users/me/messages/{{$json.messageId}}?format=full",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "={\n  \"Authorization\": \"Bearer {{ $(\"Refresh Access Token\").first().json.access_token }}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -1264,
+        32
+      ],
+      "id": "083d1824-2cb6-4d4a-a1ab-88fb9325fc6b",
+      "name": "Get Message Details"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nconst headersObj = {};\n(item.payload?.headers || []).forEach(h => {\n  headersObj[h.name.toLowerCase()] = h.value;\n});\n\n// FIX 1: Use the updated n8n syntax $( 'Node Name' ).all()\n// FIX 2: Add [0] to target the first item in the returned array, or use .item to match context\nconst messageData = $(\"Loop Over Users\").item; \n\nreturn [{\n  json: {\n    userId: messageData.json.userId, // Note the addition of .json here\n    gmailId: item.id,\n    threadId: item.threadId,\n    snippet: item.snippet,\n    sizeEstimate: item.sizeEstimate || 0,\n    historyId: item.historyId,\n    internalDate: item.internalDate,\n    labels: (item.labelIds || []).map(l => ({ id: l, name: l })),\n    fromEmail: headersObj['from'] || \"\",\n    toEmail: headersObj['to'] || \"\",\n    subject: headersObj['subject'] || \"\",\n    date: headersObj['date'] || \"\",\n    processingType: \"DEEP\",\n    latestHistoryId: messageData.json.latestHistoryId,\n    lastHistoryId: messageData.json.lastHistoryId,\n    access_token: messageData.json.access_token,\n    __isLastMessage: messageData.json.__isLastMessage,\n    __totalMessages: messageData.json.__totalMessages,\n    __batchIndex: messageData.json.__batchIndex\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1088,
+        32
+      ],
+      "id": "1a9f8071-cc5e-4e01-9fb9-32946cb07732",
+      "name": "Parse Email"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://springboot:9090/api/emails/webhook",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  uid: $json.userId,\n  gmailId: $json.gmailId,\n  threadId: $json.threadId,\n  snippet: $json.snippet,\n  sizeEstimate: $json.sizeEstimate,\n  historyId: $json.historyId,\n  internalDate: $json.internalDate,\n  labels: $json.labels,\n  To: $json.toEmail,\n  Subject: $json.subject,\n  From: $json.fromEmail\n} }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -896,
+        32
+      ],
+      "id": "22beca5e-91f7-47d9-abe2-1ebb5169d48c",
+      "name": "Save Email"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  \"model\": \"llama-3.3-70b-versatile\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"You are an AI email classification engine.\\n\\nREQUIRED OUTPUT FORMAT (JSON with exactly 3 fields):\\n{\\n  \\\"category\\\": \\\"ONE_OF_13_CATEGORIES\\\",\\n  \\\"priority\\\": \\\"HIGH_OR_MEDIUM_OR_LOW\\\", \\n  \\\"confidence\\\": 0.00_TO_1.00\\n}\\n\\nCategories: WORK,PERSONAL,PROMOTIONS,FINANCE,SPAM,SOCIAL,UPDATES,TRAVEL,SHOPPING,NEWS,SUPPORT,EDUCATION,HEALTH\\n\\nPriority rules:\\n- HIGH: urgent/action required\\n- MEDIUM: important but not urgent\\n- LOW: informational/no action\\n\\nConfidence: 0.0 (uncertain) to 1.0 (very certain)\\n\\nEmail to classify:\\nFrom: \" + $json[\"fromEmail\"] + \"\\nSubject: \" + $json[\"subject\"] + \"\\nSnippet: \" + $json[\"snippet\"] + \"\\n\\nIMPORTANT: Include confidence field!\"\n    }\n  ],\n  \"temperature\": 0.2\n}) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -720,
+        32
+      ],
+      "id": "4e404b54-0a42-46bd-a9d3-288e2d29169a",
+      "name": "Classification LLM",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hLCzuaWcrgGJ23o7",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const content = $json.choices?.[0]?.message?.content || '{}';\nconst cleanContent = content.replace(/```json|```/g, '').trim();\n\nconst userData = $(\"Parse History\").item;\nconst messageData = $(\"Save Email\").item;\n\ntry {\n  const parsed = JSON.parse(cleanContent);\n  return [{\n    json: {\n      userId: userData.json.userId,\n      category: parsed.category || \"UNKNOWN\",\n      priority: parsed.priority || \"LOW\",\n      confidenceScore: parseFloat(parsed.confidence) || 0,\n      gmailId: messageData.json.gmailId, \n      fromEmail: messageData.json.fromEmail,\n      subject: messageData.json.subject,\n      snippet: messageData.json.snippet,\n      processingType: messageData.json.processingType,\n      latestHistoryId: userData.json.latestHistoryId,\n      lastHistoryId: userData.json.lastHistoryId,\n      __isLastMessage: userData.json.__isLastMessage,\n      __totalMessages: userData.json.__totalMessages,\n      __batchIndex: userData.json.__batchIndex\n    }\n  }];\n} catch (e) {\n  return [{\n    json: {\n      userId: userData.json.userId, \n      category: \"UNKNOWN\",\n      priority: \"LOW\",\n      confidenceScore: 0,\n      parseError: true,\n      rawContent: content,       \n      gmailId: messageData.json.gmailId,\n      latestHistoryId: userData.json.latestHistoryId,\n      lastHistoryId: userData.json.lastHistoryId,\n      __isLastMessage: userData.json.__isLastMessage,\n      __totalMessages: userData.json.__totalMessages,\n      __batchIndex: userData.json.__batchIndex\n    }\n  }];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -528,
+        32
+      ],
+      "id": "988e1e8a-ab09-43c4-8236-578631dee0c2",
+      "name": "Parse Classification"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://springboot:9090/api/Classification/webhook",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"gmailId\": \"{{ $json.gmailId }}\",\n  \"category\": \"{{ $json.category }}\",\n  \"priority\": \"{{ $json.priority }}\",\n  \"confidenceScore\": {{ $json.confidenceScore }}\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -352,
+        32
+      ],
+      "id": "18967444-904e-4fac-8a05-6ff138bf5716",
+      "name": "Save Classification"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.processingType }}",
+                    "rightValue": "DEEP",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "afffcb5c-0e31-41c9-aa3b-3f5b93a5e69e"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "DEEP"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.processingType }}",
+                    "rightValue": "LIGHT",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "064e053a-dade-406f-835d-b55ac36f8290"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "LIGHT"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.processingType }}",
+                    "rightValue": "NONE",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "7fb543c2-c5ab-4048-b3ed-7ee7b6762b0d"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "NONE"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        -128,
+        16
+      ],
+      "id": "facc1707-720d-403a-a4e7-840642f32a94",
+      "name": "Processing Switch"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  \"model\": \"llama-3.3-70b-versatile\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"You are a professional Entity Recognition system. Extract entities accurately and return valid JSON only.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"Extract named entities from this text.\\n\\nReturn JSON exactly in this format:\\n\\n{\\n  \\\"entities\\\": [\\n    {\\\"text\\\": \\\"example\\\", \\\"type\\\": \\\"PERSON\\\"}\\n  ]\\n}\\n\\nAllowed entity types: PERSON, ORGANIZATION, LOCATION, DATE, TIME, MONEY, PERCENT, EMAIL, PHONE, URL, EVENT, PRODUCT, INVOICE_NUMBER, ACCOUNT_NUMBER, UNKNOWN\\n\\nText:\\n\" + $json.snippet + \"\\n\\nRules:\\n1. Return ONLY valid JSON\\n2. No markdown\\n3. No explanations\"\n    }\n  ],\n  \"temperature\": 0.1,\n  \"max_tokens\": 500,\n  \"response_format\": { \"type\": \"json_object\" }\n}) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        80,
+        -192
+      ],
+      "id": "c9216fb3-1c1f-4c91-b835-8eadf68f315b",
+      "name": "Entity Extraction",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hLCzuaWcrgGJ23o7",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const content = $json.choices?.[0]?.message?.content || '{}';\nconst message_user_Data = $(\"Parse Classification\").item;\nlet entities = [];\n\ntry {\n  const parsed = JSON.parse(content);\n  entities = (parsed.entities || []).map(e => ({\n    text: e.text,\n    type: e.type,\n    start: e.start || 0,\n    end: e.end || 0,\n    source: 'groq-ner'\n  }));\n} catch (e) {\n  entities = [];\n}\n\nreturn [{\n  json: {\n    userId: message_user_Data.json.userId,\n    gmailId: message_user_Data.json.gmailId,\n    entities: entities,\n    entityCount: entities.length,\n    latestHistoryId: message_user_Data.json.latestHistoryId,\n    lastHistoryId: message_user_Data.json.lastHistoryId,\n    access_token: message_user_Data.json.access_token,\n    __isLastMessage: message_user_Data.json.__isLastMessage,\n    __totalMessages: message_user_Data.json.__totalMessages,\n    __batchIndex: message_user_Data.json.__batchIndex\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        288,
+        -192
+      ],
+      "id": "bbdcfd83-1e38-4228-b60e-e10c984ef617",
+      "name": "Parse Entities"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://springboot:9090/api/entity/webhook",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"gmailId\": \"{{ $json.gmailId }}\",\n  \"entities\": {{ JSON.stringify($json.entities) }}\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        480,
+        -192
+      ],
+      "id": "c982c651-fcd2-4f04-825c-297d15062abd",
+      "name": "Save Entities",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  \"model\": \"llama-3.3-70b-versatile\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Summarize this email in one short sentence (max 20 words). Be concise and informative. Use the SAME language as the email content.\\n\\nFrom: \" + $(\"Save Email\").item.json.fromEmail + \"\\nSubject: \" + $(\"Save Email\").item.json.subject + \"\\nContent: \" + $(\"Save Email\").item.json.snippet + \"\\n\\nReturn only the summary text, no JSON, no quotes.\"\n    }\n  ],\n  \"temperature\": 0.3,\n  \"max_tokens\": 50\n}) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        80,
+        16
+      ],
+      "id": "ac2381ef-c20d-426e-9d79-aeee1639bfbb",
+      "name": "Generate Summary (DEEP)",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hLCzuaWcrgGJ23o7",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const content = $json.choices?.[0]?.message?.content || 'No summary available';\nconst summary = content.replace(/[\\\"'`]/g, '').replace(/^Summary:?\\\\s*/i, '').trim();\n\nconst messageData = $(\"Parse Classification\").item;\n\nreturn [{\n  json: {\n    gmailId: messageData.json.gmailId, \n    summary: summary,\n    summaryType: \"DEEP\"\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        288,
+        16
+      ],
+      "id": "be79a466-0a69-447d-aa4b-ae888ac43bb9",
+      "name": "Parse Summary (DEEP)"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://springboot:9090/api/summary/webhook",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"summary\": \"{{ $json.summary }}\",\n  \"gmailId\": \"{{ $json.gmailId }}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        480,
+        16
+      ],
+      "id": "ee92c09c-b523-4180-b7b3-7103233b81d4",
+      "name": "Save Summary (DEEP)"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  \"model\": \"llama-3.3-70b-versatile\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Summarize this email in one short sentence (max 20 words). Be concise.\\n\\nFrom: \" + $json.fromEmail + \"\\nSubject: \" + $json.subject + \"\\nContent: \" + $json.snippet + \"\\n\\nReturn only the summary text.\"\n    }\n  ],\n  \"temperature\": 0.3,\n  \"max_tokens\": 50\n}) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        80,
+        208
+      ],
+      "id": "92f7bafe-d270-42a0-a859-e3bf5266c646",
+      "name": "Generate Summary (LIGHT)",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hLCzuaWcrgGJ23o7",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const content = $json.choices?.[0]?.message?.content || 'No summary available';\nconst summary = content.replace(/[\\\"'`]/g, '').replace(/^Summary:?\\\\s*/i, '').trim();\n\nconst messageData = $(\"Parse Classification\").item;\n\nreturn [{\n  json: {\n    gmailId: messageData.json.gmailId, \n    summary: summary,\n    summaryType: \"LIGHT\"\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        288,
+        208
+      ],
+      "id": "9d6c93c5-c625-429e-bf52-daccc8ed08d1",
+      "name": "Parse Summary (LIGHT)"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://springboot:9090/api/summary/webhook",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"summary\": \"{{ $json.summary }}\",\n  \"gmailId\": \"{{ $json.gmailId }}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        480,
+        208
+      ],
+      "id": "98a71854-f3e3-458b-85ce-7baa8c21161b",
+      "name": "Save Summary (LIGHT)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const inputData = $input.first().json;\nreturn [{\n  json: {\n    userId: inputData.userId,\n    gmailId: inputData.gmailId,\n    skipped: true,\n    latestHistoryId: inputData.latestHistoryId,\n    lastHistoryId: inputData.lastHistoryId,\n    access_token: inputData.access_token,\n    __isLastMessage: inputData.__isLastMessage,\n    __totalMessages: inputData.__totalMessages,\n    __batchIndex: inputData.__batchIndex\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        416
+      ],
+      "id": "737cafbf-2fa6-41a5-b054-8ad968b8ee49",
+      "name": "Skip Processing (NONE)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const message_user_Data = $(\"Parse Classification\").item;\n\nreturn [{\n  json: {\n    userId: message_user_Data.json.userId,   \n    gmailId: message_user_Data.json.gmailId,\n    latestHistoryId: message_user_Data.json.latestHistoryId,\n    lastHistoryId: message_user_Data.json.lastHistoryId,\n    __isLastMessage: message_user_Data.json.__isLastMessage,\n    __totalMessages: message_user_Data.json.__totalMessages,\n    __batchIndex: message_user_Data.json.__batchIndex,\n    completedAt: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        736,
+        48
+      ],
+      "id": "4ba404a4-a056-463b-bed1-8e596618fec0",
+      "name": "Collect Completion"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $(\"Collect Completion\").item.json.__isLastMessage }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "id": "14245a7f-6cd1-42fd-b296-b0603c57cee6"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1136,
+        48
+      ],
+      "id": "a3461af8-a8f8-4aee-9f1f-6198435946f1",
+      "name": "Is Last Message?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const inputData = $(\"Collect Completion\").item.json;\n\nreturn [{\n  json: {\n    userId: inputData.userId,\n    lastHistoryId: inputData.latestHistoryId,\n    finalized: true,\n    messagesCount: inputData.__totalMessages,\n    finalizedAt: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1328,
+        48
+      ],
+      "id": "61a41fe3-1c04-4ab2-952c-83e03b7eca70",
+      "name": "Prepare Finalize"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://springboot:9090/api/v1/auth/update-last-history",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"uid\": \"{{ $json.userId }}\",\n  \"lastHistoryId\": \"{{ $json.lastHistoryId }}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1520,
+        48
+      ],
+      "id": "b4c27d96-8a51-4b78-8fbc-4afec813e87f",
+      "name": "Update LastHistoryId"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1712,
+        48
+      ],
+      "id": "cc780d0f-e8fa-46ba-9121-6eb4556341f2",
+      "name": "Done - User Processed"
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=http://springboot:9090/api/emails/{{$json.gmailId}}/processed",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        944,
+        48
+      ],
+      "id": "6ac92a9f-382a-4eba-90ae-a6189f01328b",
+      "name": "HTTP Request"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get All Users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get All Users": {
+      "main": [
+        [
+          {
+            "node": "Prepare Users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Users": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Users": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Decrypt Token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decrypt Token": {
+      "main": [
+        [
+          {
+            "node": "Refresh Access Token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Refresh Access Token": {
+      "main": [
+        [
+          {
+            "node": "Fetch Gmail History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Gmail History": {
+      "main": [
+        [
+          {
+            "node": "Parse History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse History": {
+      "main": [
+        [
+          {
+            "node": "Check New Messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check New Messages": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Messages",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Loop Over Users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Messages": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Get Message Details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Message Details": {
+      "main": [
+        [
+          {
+            "node": "Parse Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Email": {
+      "main": [
+        [
+          {
+            "node": "Save Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Email": {
+      "main": [
+        [
+          {
+            "node": "Classification LLM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classification LLM": {
+      "main": [
+        [
+          {
+            "node": "Parse Classification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Classification": {
+      "main": [
+        [
+          {
+            "node": "Save Classification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Classification": {
+      "main": [
+        [
+          {
+            "node": "Processing Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Processing Switch": {
+      "main": [
+        [
+          {
+            "node": "Entity Extraction",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Generate Summary (LIGHT)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Skip Processing (NONE)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Entity Extraction": {
+      "main": [
+        [
+          {
+            "node": "Parse Entities",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Entities": {
+      "main": [
+        [
+          {
+            "node": "Save Entities",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Entities": {
+      "main": [
+        [
+          {
+            "node": "Generate Summary (DEEP)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Summary (DEEP)": {
+      "main": [
+        [
+          {
+            "node": "Parse Summary (DEEP)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Summary (DEEP)": {
+      "main": [
+        [
+          {
+            "node": "Save Summary (DEEP)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Summary (DEEP)": {
+      "main": [
+        [
+          {
+            "node": "Collect Completion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Summary (LIGHT)": {
+      "main": [
+        [
+          {
+            "node": "Parse Summary (LIGHT)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Summary (LIGHT)": {
+      "main": [
+        [
+          {
+            "node": "Save Summary (LIGHT)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Summary (LIGHT)": {
+      "main": [
+        [
+          {
+            "node": "Collect Completion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skip Processing (NONE)": {
+      "main": [
+        [
+          {
+            "node": "Collect Completion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect Completion": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Last Message?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Finalize",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Loop Over Messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Finalize": {
+      "main": [
+        [
+          {
+            "node": "Update LastHistoryId",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update LastHistoryId": {
+      "main": [
+        [
+          {
+            "node": "Done - User Processed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Done - User Processed": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Is Last Message?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "a5951b0b-a79c-4bd2-a179-e33bb4bce6f0",
+  "meta": {
+    "instanceId": "82b5c3207ef1f845396db544b1a1ceee33187071fbe4c6ab1e1e5559d93d6170"
+  },
+  "id": "j5xmeMdlNm68feP2",
+  "tags": []
+}

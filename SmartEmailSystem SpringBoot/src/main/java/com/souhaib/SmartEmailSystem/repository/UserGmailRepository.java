@@ -8,5 +8,5 @@ import java.util.Optional;
 
 @Repository
 public interface UserGmailRepository extends JpaRepository<UserGmail, Long> {
-    Optional<UserGmail> findByGmailEmail(String gmailEmail);
+    Optional<UserGmail> findByFirebaseUid(String uid);
 }

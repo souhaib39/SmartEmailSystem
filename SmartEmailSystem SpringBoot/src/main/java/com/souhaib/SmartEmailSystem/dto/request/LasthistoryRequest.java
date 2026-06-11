@@ -13,8 +13,8 @@ import lombok.NoArgsConstructor;
 @Data
 public class LasthistoryRequest {
 
-    @JsonProperty("gmailEmail")
-    private String gmailEmail;
+    @JsonProperty("uid")
+    private String uid;
 
     @JsonProperty("lastHistoryId")
     private String lastHistoryId;

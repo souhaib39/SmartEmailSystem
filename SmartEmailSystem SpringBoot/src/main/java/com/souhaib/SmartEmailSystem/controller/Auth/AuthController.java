@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.*;
 import com.souhaib.SmartEmailSystem.dto.request.LasthistoryRequest;
 
 import java.util.Map;
+import java.util.List;
 
 
 @RestController
@@ -24,18 +25,22 @@ public class AuthController {
     
 
     // Google OAuth Callback =>  GET 
-    
-     
-   
-    
-     
-    /* 
-    @GetMapping("/google")
-    public ResponseEntity<?> handleGoogleCallback(@RequestParam("code") String code) {
+    @GetMapping("/google/test")
+    public ResponseEntity<?> handleGoogleCallbackTest(@RequestParam("code") String code) { 
         System.out.println("CODE: " + code);
-        return ResponseEntity.ok("OK");
+        return ResponseEntity.ok(code);
     }
-    */
+     
+    @GetMapping("/google")
+    public ResponseEntity<?> handleGoogleCallback( @RequestParam("code") String code,@RequestParam(value = "uid") String uid) {
+        System.out.println("CODE: " + code );
+        return ResponseEntity.ok(authService.connectGmail(code, uid));
+    }
+    
+    @GetMapping("/AllUsersWithGmailTokens")
+    public ResponseEntity<List<UserGmail>> getAllUsersWithGmailTokens(){
+        return ResponseEntity.ok(authService.getAllUsersWithGmailTokens());
+    }
 
         
 

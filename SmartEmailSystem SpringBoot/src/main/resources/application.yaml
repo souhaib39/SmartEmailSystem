@@ -4,14 +4,14 @@ server:
 
 spring:
      datasource:
-          url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/smartmail}
-          username: ${SPRING_DATASOURCE_USERNAME:smartmail}
-          password: ${SPRING_DATASOURCE_PASSWORD:smartmailpassword}
+          url: jdbc:postgresql://localhost:5432/smartmail
+          username: smartmail
+          password: smartmailpassword
           driver-class-name: org.postgresql.Driver
 
      jpa:
           hibernate:
-               ddl-auto: ${SPRING_JPA_HIBERNATE_DDL_AUTO:update}
+               ddl-auto: update
           show-sql: true
           properties:
                hibernate:
@@ -20,8 +20,8 @@ spring:
 
 google:
      client-id: ${GOOGLE_CLIENT_ID}
-     client-Secret: ${GOOGLE_CLIENT_ID}
-     redirect-uri: https://unbustling-tijuana-unchecked.ngrok-free.dev/api/v1/public/google
+     client-Secret: ${GOOGLE_CLIENT_SECRET}
+     redirect-uri: https://unbustling-tijuana-unchecked.ngrok-free.dev/api/api/v1/auth/google/test
      
 security:
      secret_key: very_secret_key_1234567890123456

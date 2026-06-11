@@ -19,12 +19,10 @@ public class JwtUtil {
     
     private final long EXPIRATION = 1000 * 60 * 60 * 24; 
 
-    // ✅ تغيير 1: SecretKey بدلاً من Key
     private SecretKey getSigningKey() {
         return Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
     }
 
-    // ✅ تغيير 2: API جديد للبناء
     public String generateToken(String emailAddress) {
         Date now = new Date();
         Date expiry = new Date(now.getTime() + EXPIRATION);

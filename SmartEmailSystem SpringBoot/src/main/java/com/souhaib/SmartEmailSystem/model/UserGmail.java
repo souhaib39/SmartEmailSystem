@@ -19,6 +19,8 @@ public class UserGmail {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    private String firebaseUid;
+
     private String gmailEmail;
 
     private String encryptedRefreshToken;

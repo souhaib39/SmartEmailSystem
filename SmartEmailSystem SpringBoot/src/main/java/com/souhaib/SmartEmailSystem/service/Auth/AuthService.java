@@ -6,11 +6,7 @@ import com.souhaib.SmartEmailSystem.dto.request.LasthistoryRequest;
 import com.souhaib.SmartEmailSystem.dto.response.GmailProfile;
 import com.souhaib.SmartEmailSystem.dto.response.GmailTokenResponse;
 import com.souhaib.SmartEmailSystem.exception.*;
-import com.souhaib.SmartEmailSystem.exception.Auth.EncryptionException;
-import com.souhaib.SmartEmailSystem.exception.Auth.GoogleAuthException;
-import com.souhaib.SmartEmailSystem.exception.Auth.ProfileFetchException;
-import com.souhaib.SmartEmailSystem.exception.Auth.TokenExchangeException;
-import com.souhaib.SmartEmailSystem.exception.Auth.UserNotFoundException;
+import com.souhaib.SmartEmailSystem.exception.Auth.*;
 import com.souhaib.SmartEmailSystem.model.UserGmail;
 import com.souhaib.SmartEmailSystem.repository.UserGmailRepository;
 import com.souhaib.SmartEmailSystem.security.CryptoUtil;
@@ -18,7 +14,6 @@ import com.souhaib.SmartEmailSystem.security.JwtUtil;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
@@ -30,15 +25,17 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
 import java.time.LocalDateTime;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.Set;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class AuthService {
 
+    private final Set<String> processingCodes = ConcurrentHashMap.newKeySet();
     private final UserGmailRepository userGmailRepository;
     private final CryptoUtil cryptoUtil;
     private final JwtUtil jwtUtil;
@@ -54,44 +51,29 @@ public class AuthService {
     @Value("${google.redirect-uri}")
     private String redirectUri;
 
-    
-    public String connectGmail(String request) {
-        log.info("Starting Gmail OAuth flow");
-
+   public String connectGmail(String authorizationCode, String uid) {
+        if (!processingCodes.add(authorizationCode)) {
+            log.warn("Duplicate request detected for code, ignoring: {}", authorizationCode);
+            throw new GoogleAuthException("Request already in progress");
+        }
+        
         try {
-            // 1. Exchange authorization_code for tokens
-            GmailTokenResponse tokenResponse = exchangeAuthCodeForTokens(
-                request
-            );
-
-            // 2. Get Gmail profile (historyId)
+            log.info("Starting Gmail OAuth flow for UID: {}", uid);
+            GmailTokenResponse tokenResponse = exchangeAuthCodeForTokens(authorizationCode);
             GmailProfile profile = getProfile(tokenResponse.getAccessToken());
             log.info("Retrieved profile for email: {}", maskEmail(profile.getEmailAddress()));
 
-            // 3. Save refresh_token and historyId
-            storeUserGmailData(
-                tokenResponse.getRefreshToken(),
-                profile.getHistoryId(),
-                profile.getEmailAddress()
-            );
+            storeUserGmailData(tokenResponse.getRefreshToken(), profile.getHistoryId(), profile.getEmailAddress(), uid);
 
-            // 4. Generate JWT
             String jwt = jwtUtil.generateToken(profile.getEmailAddress());
             log.info("Generated JWT for user: {}", maskEmail(profile.getEmailAddress()));
-
             return jwt;
-
-        } catch (SmartEmailException e) { 
-            throw e;
-        } catch (Exception e) {
-            log.error("Unexpected error in Gmail OAuth flow", e);
-            throw new GoogleAuthException("Failed to complete Gmail authentication");
+        } finally {
+            processingCodes.remove(authorizationCode);
         }
     }
-
     private GmailTokenResponse exchangeAuthCodeForTokens(String authorizationCode) {
         log.debug("Exchanging auth code with Google OAuth");
-
         try {
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
@@ -103,14 +85,10 @@ public class AuthService {
             body.add("redirect_uri", redirectUri);
             body.add("grant_type", "authorization_code");
 
-            HttpEntity<MultiValueMap<String, String>> request = 
-                new HttpEntity<>(body, headers);
+            HttpEntity<MultiValueMap<String, String>> request = new HttpEntity<>(body, headers);
 
             ResponseEntity<Map> response = restTemplate.postForEntity(
-                "https://oauth2.googleapis.com/token",
-                request,
-                Map.class
-            );
+                    "https://oauth2.googleapis.com/token", request, Map.class);
 
             if (response.getStatusCode() != HttpStatus.OK || response.getBody() == null) {
                 throw new TokenExchangeException("Invalid response from Google OAuth");
@@ -123,12 +101,10 @@ public class AuthService {
                 throw new TokenExchangeException("Access token not received");
             }
 
-            // ✅ camelCase في Builder
             return GmailTokenResponse.builder()
-                    .AccessToken(accessToken)     
-                    .RefreshToken(refreshToken)    
+                    .AccessToken(accessToken)
+                    .RefreshToken(refreshToken)
                     .build();
-
         } catch (HttpClientErrorException e) {
             throw new TokenExchangeException("Invalid authorization code or expired");
         } catch (ResourceAccessException e) {
@@ -140,92 +116,73 @@ public class AuthService {
 
     private GmailProfile getProfile(String accessToken) {
         log.debug("Fetching Gmail profile");
-
         try {
             HttpHeaders headers = new HttpHeaders();
             headers.setBearerAuth(accessToken);
             HttpEntity<String> entity = new HttpEntity<>(headers);
 
             ResponseEntity<GmailProfile> response = restTemplate.exchange(
-                "https://gmail.googleapis.com/gmail/v1/users/me/profile",
-                HttpMethod.GET,
-                entity,
-                GmailProfile.class
-            );
+                    "https://gmail.googleapis.com/gmail/v1/users/me/profile",
+                    HttpMethod.GET, entity, GmailProfile.class);
 
             if (response.getStatusCode() != HttpStatus.OK || response.getBody() == null) {
                 throw new ProfileFetchException("Failed to fetch Gmail profile");
             }
-
             return response.getBody();
-
         } catch (RestClientException e) {
             throw new ProfileFetchException("Gmail API error: " + e.getMessage());
         }
     }
 
-    private void storeUserGmailData(String refreshToken, String historyId, String gmailEmail) {
-        log.debug("Storing Gmail data for: {}", maskEmail(gmailEmail));
-
-        try {
-            String encryptedToken = cryptoUtil.encrypt(refreshToken);
-
-            UserGmail userGmail = userGmailRepository.findByGmailEmail(gmailEmail)
+    private void storeUserGmailData(String refreshToken, String historyId, String gmailEmail, String uid) {
+      log.debug("Storing Gmail data for: {}", maskEmail(gmailEmail));
+      try {
+        String encryptedToken = cryptoUtil.encrypt(refreshToken);
+        UserGmail userGmail = userGmailRepository.findByFirebaseUid(uid)
                 .map(existing -> {
                     log.debug("Updating existing user");
                     existing.setEncryptedRefreshToken(encryptedToken);
                     existing.setLastHistoryId(historyId);
+                
+                    existing.setFirebaseUid(uid); 
                     existing.setUpdatedAt(LocalDateTime.now());
                     return existing;
                 })
                 .orElseGet(() -> {
                     log.info("Creating new user: {}", maskEmail(gmailEmail));
                     return UserGmail.builder()
-                        .gmailEmail(gmailEmail)
-                        .encryptedRefreshToken(encryptedToken)
-                        .lastHistoryId(historyId)
-                        .createdAt(LocalDateTime.now())
-                        .updatedAt(LocalDateTime.now())
-                        .build();
+                            .firebaseUid(uid) 
+                            .gmailEmail(gmailEmail)
+                            .encryptedRefreshToken(encryptedToken)
+                            .lastHistoryId(historyId)
+                            .createdAt(LocalDateTime.now())
+                            .updatedAt(LocalDateTime.now())
+                            .build();
                 });
+        userGmailRepository.save(userGmail);
+        log.info("UserGmail data saved successfully");
+      } catch (Exception e) {
+        log.error("Failed to store Gmail data for: {}", maskEmail(gmailEmail), e);
+        throw new EncryptionException("Failed to secure user data");
+      }
+   }
 
-            userGmailRepository.save(userGmail);
-            log.info("UserGmail data saved successfully");
+  public String getAccessToken(String refreshToken) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED); 
 
-        } catch (Exception e) {
-            log.error("Failed to store Gmail data for: {}", maskEmail(gmailEmail), e);
-            throw new EncryptionException("Failed to secure user data");
-        }
-    }
+        MultiValueMap<String, String> body = new LinkedMultiValueMap<>(); 
+        body.add("client_id", googleClientId);
+        body.add("client_secret", googleClientSecret);
+        body.add("refresh_token", refreshToken);
+        body.add("grant_type", "refresh_token");
 
-    public String getAccessToken(String refreshToken) {
-        log.debug("Refreshing access token");
+        HttpEntity<MultiValueMap<String, String>> request = new HttpEntity<>(body, headers);
 
         try {
-            Map<String, String> body = new HashMap<>();
-            body.put("client_id", googleClientId);
-            body.put("client_secret", googleClientSecret);
-            body.put("refresh_token", refreshToken);
-            body.put("grant_type", "refresh_token");
-
-            HttpHeaders headers = new HttpHeaders();
-            headers.setContentType(MediaType.APPLICATION_JSON);
-
-            HttpEntity<Map<String, String>> request = new HttpEntity<>(body, headers);
-
-            ResponseEntity<String> response = restTemplate.postForEntity(
-                "https://oauth2.googleapis.com/token",
-                request,
-                String.class
-            );
-
-            if (response.getStatusCode() != HttpStatus.OK) {
-                throw new TokenExchangeException("Failed to refresh access token");
-            }
-
+            ResponseEntity<String> response = restTemplate.postForEntity("https://oauth2.googleapis.com/token", request, String.class);
             JsonNode jsonNode = objectMapper.readTree(response.getBody());
             return jsonNode.get("access_token").asText();
-
         } catch (Exception e) {
             throw new TokenExchangeException("Token refresh failed: " + e.getMessage());
         }
@@ -236,12 +193,10 @@ public class AuthService {
     }
 
     public UserGmail updateLastHistoryId(LasthistoryRequest request) {
-        UserGmail user = userGmailRepository.findByGmailEmail(request.getGmailEmail())
-            .orElseThrow(() -> new UserNotFoundException(request.getGmailEmail()));
-
+        UserGmail user = userGmailRepository.findByFirebaseUid(request.getUid())
+                .orElseThrow(() -> new UserNotFoundException(request.getUid()));
         user.setLastHistoryId(request.getLastHistoryId());
         user.setUpdatedAt(LocalDateTime.now());
-
         return userGmailRepository.save(user);
     }
 
