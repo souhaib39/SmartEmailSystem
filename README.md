@@ -10,7 +10,6 @@
 |postgres  |5432     | PostgreSQL database         |
 |springboot|9090     | Spring boot REST API        |
 
-Groq API Key => Bearer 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
 
 http://localhost:9090/swagger-ui/index.html#/
 
